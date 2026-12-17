@@ -83,8 +83,10 @@ a { color:inherit; }
   .panel article+article { margin-top:.55rem; }
   .panel th,.panel td { padding:.27rem .4rem; }
   .panel .notice { background:white; color:#000; }
-  .print-page { break-after:page; }
-  .print-page:last-child { break-after:auto; }
+  .print-page { margin:0 0 1.2rem; }
+  .print-page .body-text { margin:.25rem 0; line-height:1.4; }
+  .print-page .source-empty,.print-page .notice { margin:.35rem 0; }
+  .print-page .meta { break-after:avoid; }
   h2,h3 { break-after:avoid; }
   article { break-inside:avoid; }
   tr { break-inside:avoid; }
