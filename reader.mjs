@@ -45,7 +45,9 @@ function openLibrary(data, preview) {
   let printing = false;
   let showOriginal = false;
   const views = new Map([['quick', '動作速查'], ['tables', '輔助表速查'], ...data.sources.map((source) => [source.id,
-    source.id === 'moves' ? '動作逐頁' : source.title]), ['glossary', '術語'], ['sources', '版本與進度']]);
+    source.id === 'moves' ? '動作原始頁' : source.title]), ['glossary', '術語'], ['sources', '版本與進度']]);
+  const moveOriginal = new Map(data.sources.find(({ id }) => id === 'moves').pages.flatMap(({ blocks }) =>
+    blocks.map((block) => [block.id, block.en])));
   const masthead = element('header', '', 'masthead');
   const mastheadInner = element('div', '', 'masthead-inner');
   const identity = element('div');
@@ -90,16 +92,32 @@ function openLibrary(data, preview) {
     else location.hash = params;
   }
 
-  function renderBlock(block) {
-    const body = element('section');
-    body.append(element('p', block.zh || '此區塊待譯。', block.zh ? 'body-text' : 'source-empty'));
+  function coreLink(number, text) {
+    const link = element('a', text);
+    link.href = `#view=core&page=${number}`;
+    return link;
+  }
+
+  function renderBlock(block, linkReferences) {
+    const body = element('div');
+    const paragraph = element('p', '', block.zh ? 'body-text' : 'source-empty');
+    const text = block.zh || '此區塊待譯。';
+    if (linkReferences) {
+      let cursor = 0;
+      for (const match of text.matchAll(/印刷第 (\d+) 頁/g)) {
+        paragraph.append(text.slice(cursor, match.index), coreLink(Number(match[1]) + 1, match[0]));
+        cursor = match.index + match[0].length;
+      }
+      paragraph.append(text.slice(cursor));
+    } else paragraph.textContent = text;
+    if (!block.runningHeader) body.append(paragraph);
     if (showOriginal || !block.zh) body.append(element('p', block.en, 'original'));
     return body;
   }
 
   function renderPage(container, source, page, includeHeading = true) {
     if (includeHeading) {
-      const chapter = source.chapters.findLast((item) => item.page <= page.number);
+      const chapter = (source.sections.length ? source.sections : source.chapters).findLast((item) => item.page <= page.number);
       container.append(element('h2', chapter?.title || source.title));
     }
     const physical = page.printed === null ? '' : `　印刷頁 ${page.printed}`;
@@ -107,9 +125,11 @@ function openLibrary(data, preview) {
     if (!page.blocks.length) {
       container.append(element('p', '本頁文字層沒有可翻譯段落，頁面圖像請對照原檔。', 'notice'));
     } else {
-      const stage = page.reviewed ? '繁體中文初校稿。' : '機譯初稿，術語、數值和表格順序待逐段校對。';
+      const stage = page.reviewed ? '已對照原文初校。' : '機譯待校。';
       container.append(element('p', stage, 'notice'));
-      for (const block of page.blocks) container.append(renderBlock(block));
+      for (const block of page.blocks) {
+        if (!block.runningHeader || showOriginal) container.append(renderBlock(block, source.id === 'core' && page.reviewed));
+      }
     }
   }
 
@@ -119,6 +139,10 @@ function openLibrary(data, preview) {
     const groups = [...new Set(data.moves.map((item) => item.group))];
     const jump = element('div', '', 'tools');
     jump.append(button('列印動作表', () => window.print()));
+    jump.append(button(showOriginal ? '收起動作表原文' : '對照動作表原文', () => {
+      showOriginal = !showOriginal;
+      render();
+    }));
     for (const group of groups) jump.append(button(group, () => document.getElementById(group).scrollIntoView()));
     panel.append(jump);
     for (const group of groups) {
@@ -128,10 +152,10 @@ function openLibrary(data, preview) {
       for (const move of data.moves.filter((item) => item.group === group)) {
         const article = element('article');
         article.id = move.id;
-        const locator = move.corePage ? `，並補自核心書 PDF 第 ${move.corePage} 頁` : '';
-        article.append(element('h3', move.title),
-          element('p', `${move.en}｜動作表 PDF 第 ${move.page} 頁${locator}`, 'meta'),
-          element('p', move.text, 'body-text'));
+        const locator = element('p', `${move.en}｜動作表 PDF 第 ${move.page} 頁｜`, 'meta');
+        locator.append(coreLink(move.corePage, `核心書 PDF 第 ${move.corePage} 頁`));
+        article.append(element('h3', move.title), locator, element('p', move.text, 'body-text'));
+        if (showOriginal) article.append(element('p', move.sourceBlocks.map((id) => moveOriginal.get(id)).join('\n'), 'original'));
         panel.append(article);
       }
     }
@@ -140,22 +164,41 @@ function openLibrary(data, preview) {
 
   function renderSource(source, activePage) {
     const active = source.pages.find((page) => page.number === activePage) || source.pages[0];
+    const chapterIndex = source.chapters.findLastIndex((chapter) => chapter.page <= active.number);
+    const chapterStart = source.chapters[chapterIndex]?.page ?? 1;
+    const chapterEnd = (source.chapters[chapterIndex + 1]?.page ?? source.pages.length + 1) - 1;
     if (source.chapters.length) {
       const list = element('select', '', 'chapter-select');
+      list.setAttribute('aria-label', '章節');
       const chapterLabel = element('label', '章節');
       for (const chapter of source.chapters) {
         const option = element('option', chapter.title);
         option.value = chapter.page;
         list.append(option);
       }
-      list.value = source.chapters.findLast((chapter) => chapter.page <= active.number).page;
+      list.value = chapterStart;
       list.addEventListener('change', () => route(source.id, list.value));
       chapterLabel.append(list);
       navigation.append(chapterLabel);
     }
+    const sectionOptions = source.sections.filter((item) => item.level > 2 && item.page >= chapterStart && item.page <= chapterEnd);
+    if (sectionOptions.length) {
+      const chapterSections = element('label', '本章小節');
+      const options = element('select', '', 'chapter-select');
+      options.setAttribute('aria-label', '本章小節');
+      options.append(element('option', '跳至小節'));
+      for (const section of sectionOptions) {
+        const option = element('option', `${section.level === 4 ? '　' : ''}${section.title}`);
+        option.value = section.page;
+        options.append(option);
+      }
+      chapterSections.append(options);
+      options.addEventListener('change', () => route(source.id, options.value));
+      navigation.append(chapterSections);
+    }
     const numbers = element('nav', '', 'page-list');
     numbers.setAttribute('aria-label', 'PDF 頁碼');
-    for (const page of source.pages) {
+    for (const page of source.pages.slice(chapterStart - 1, chapterEnd)) {
       const link = button(String(page.number), () => route(source.id, page.number));
       if (page === active) link.setAttribute('aria-current', 'page');
       numbers.append(link);
@@ -244,11 +287,11 @@ function openLibrary(data, preview) {
   function renderSources() {
     panel.append(element('h2', '版本與進度'));
     panel.append(element('p', '原作文字及設計 © 2024 Magpie Games。此為非官方繁中工作稿。', 'meta'));
-    panel.append(element('p', '機譯與來源頁逐區塊對齊。表格、插圖中的字、專名和規則例外仍需逐頁校核。', 'notice'));
+    panel.append(element('p', '初校頁數以逐頁原文對照與已整理速查表計算。角色卡與船舶卡只標記完成初校的卡；原版卡面與圖中文字另需核對。', 'notice'));
     for (const [index, source] of data.sources.entries()) {
       const report = data.report[index];
       panel.append(element('h3', source.title),
-        element('p', `${source.original.filename}\n有初稿的頁面 ${report.drafted}／${report.total}，無文字區塊 ${report.illustrationOnly} 頁。`, 'body-text'));
+        element('p', `${source.original.filename}\n初校 ${report.checked} 頁・機譯待校 ${report.pending} 頁・無文字區塊 ${report.illustrationOnly} 頁。`, 'body-text'));
       if (source.printer) panel.append(element('p', `${source.printer.filename}\n與彩色版共用譯文。`, 'body-text'));
     }
     const official = element('a', 'Magpie Games 官方配件下載');
@@ -262,8 +305,8 @@ function openLibrary(data, preview) {
   for (const sheet of data.sheets) for (const section of sheet.sections) searchIndex.push({ view: 'tables',
     page: sheet.page, title: `${section.title} · ${sheet.title}`,
     body: `${section.title} ${section.text ?? ''} ${section.rows?.flat().join(' ') ?? ''}`.toLowerCase() });
-  for (const source of data.sources) for (const page of source.pages) {
-    const chapter = source.chapters.findLast((item) => item.page <= page.number);
+  for (const source of data.sources.filter(({ id }) => !['moves', 'sheets'].includes(id))) for (const page of source.pages) {
+    const chapter = (source.sections.length ? source.sections : source.chapters).findLast((item) => item.page <= page.number);
     searchIndex.push({ view: source.id, page: page.number, title: `${source.title} · PDF ${page.number}${chapter ? ` · ${chapter.title}` : ''}`,
       body: `${chapter?.title ?? ''} ${chapter?.en ?? ''} ${page.blocks.map(({ zh, en }) => `${zh} ${en}`).join(' ')}`.toLowerCase() });
   }
@@ -291,6 +334,7 @@ function openLibrary(data, preview) {
     navigation.replaceChildren();
     panel.replaceChildren();
     for (const [key, title] of views) {
+      if (['moves', 'sheets'].includes(key)) continue;
       const link = button(title, () => route(key));
       link.setAttribute('aria-pressed', String(!query && key === view));
       tabs.append(link);
