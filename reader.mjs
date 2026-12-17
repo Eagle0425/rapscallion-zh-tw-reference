@@ -8,7 +8,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 async function fetchFile(path) {
-  const response = await fetch(new URL(path, import.meta.url), { cache: 'no-store' });
+  const url = new URL(path, import.meta.url);
+  url.search = new URL(import.meta.url).search;
+  const response = await fetch(url, { cache: 'no-store' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response;
 }
@@ -27,13 +29,13 @@ function button(text, click) {
   return result;
 }
 
-async function decipher(password, invite, config) {
+async function decipher(password, config) {
   const salt = Uint8Array.from(atob(config.salt), (unit) => unit.charCodeAt(0));
   if (config.iterations !== 600_000 || salt.length !== 32) throw new Error('Invalid configuration');
   const bytes = new Uint8Array(await (await fetchFile('./cargo.bin')).arrayBuffer());
   const magic = bytes.subarray(0, 4);
-  if (bytes.length < 32 || decoder.decode(magic) !== 'RSC2') throw new Error('Invalid format');
-  const material = await crypto.subtle.importKey('raw', encoder.encode(`${invite}\n${password}`),
+  if (bytes.length < 32 || decoder.decode(magic) !== 'RSC3') throw new Error('Invalid format');
+  const material = await crypto.subtle.importKey('raw', encoder.encode(password),
     'PBKDF2', false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: config.iterations },
     material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
@@ -385,20 +387,12 @@ async function init() {
       });
     } else {
       if (!window.isSecureContext || !crypto.subtle) throw new Error('Secure context required');
-      const params = new URLSearchParams(location.hash.slice(1));
-      const invite = params.get('access') || '';
-      if (!/^[A-Za-z0-9_-]{43}$/.test(invite)) {
-        status.textContent = '請由收到的邀請連結開啟此頁。';
-        return;
-      }
-      params.delete('access');
-      history.replaceState(null, '', `${location.pathname}${location.search}${params.size ? `#${params}` : ''}`);
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         submit.disabled = true;
         status.textContent = '正在解鎖資料庫…';
         try {
-          const data = await decipher(passwordInput.value, invite, config);
+          const data = await decipher(passwordInput.value, config);
           form.reset();
           status.textContent = '';
           openLibrary(data, false);
