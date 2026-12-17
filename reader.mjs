@@ -224,7 +224,8 @@ function openLibrary(data, preview) {
   function printFamily(source) {
     printing = true;
     panel.replaceChildren();
-    const subtitle = element('h2', `${source.title}｜繁體中文初稿`);
+    const status = source.pages.every((page) => page.reviewed) ? '繁體中文初校稿' : '繁體中文初稿';
+    const subtitle = element('h2', `${source.title}｜${status}`);
     panel.append(subtitle);
     for (const page of source.pages) {
       const sheet = element('section', '', 'print-page');
