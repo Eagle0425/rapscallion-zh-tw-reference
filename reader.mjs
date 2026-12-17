@@ -183,6 +183,8 @@ function openLibrary(data, preview) {
     panel.append(subtitle);
     for (const page of source.pages) {
       const sheet = element('section', '', 'print-page');
+      const chapter = source.chapters.find((item) => item.page === page.number);
+      if (chapter) sheet.append(element('h3', `${chapter.title}｜${chapter.en}`));
       renderPage(sheet, source, page, false);
       panel.append(sheet);
     }
