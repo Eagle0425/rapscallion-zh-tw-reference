@@ -129,8 +129,9 @@ function openLibrary(data, preview) {
     } else {
       const stage = page.reviewed ? '已對照原文初校。' : '機譯待校。';
       container.append(element('p', stage, 'notice'));
+      const linkCoreReferences = page.reviewed && (source.id === 'core' || source.id === 'ships');
       for (const block of page.blocks) {
-        if (!block.runningHeader || showOriginal) container.append(renderBlock(block, source.id === 'core' && page.reviewed));
+        if (!block.runningHeader || showOriginal) container.append(renderBlock(block, linkCoreReferences));
       }
     }
   }
