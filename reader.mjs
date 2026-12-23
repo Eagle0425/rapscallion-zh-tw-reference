@@ -129,7 +129,7 @@ function openLibrary(data, preview) {
     } else {
       const stage = page.reviewed ? '已對照原文初校。' : '機譯待校。';
       container.append(element('p', stage, 'notice'));
-      const linkCoreReferences = page.reviewed && (source.id === 'core' || source.id === 'ships');
+      const linkCoreReferences = page.reviewed && ['core', 'playbooks', 'ships'].includes(source.id);
       for (const block of page.blocks) {
         if (!block.runningHeader || showOriginal) container.append(renderBlock(block, linkCoreReferences));
       }
