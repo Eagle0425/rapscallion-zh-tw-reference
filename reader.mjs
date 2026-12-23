@@ -46,7 +46,7 @@ async function decipher(password, config) {
 function openLibrary(data, preview) {
   let printing = false;
   let showOriginal = false;
-  const views = new Map([['quick', '動作速查'], ['tables', '輔助表速查'], ...data.sources.map((source) => [source.id,
+  const views = new Map([['home', '首頁'], ['quick', '動作速查'], ['tables', '輔助表速查'], ...data.sources.map((source) => [source.id,
     source.id === 'moves' ? '動作原始頁' : source.title]), ['glossary', '術語'], ['sources', '版本與進度']]);
   const moveOriginal = new Map(data.sources.find(({ id }) => id === 'moves').pages.flatMap(({ blocks }) =>
     blocks.map((block) => [block.id, block.en])));
@@ -94,27 +94,81 @@ function openLibrary(data, preview) {
     else location.hash = params;
   }
 
-  function coreLink(number, text) {
+  function viewLink(text, view, page, id) {
     const link = element('a', text);
-    link.href = `#view=core&page=${number}`;
+    const params = new URLSearchParams({ view });
+    if (page) params.set('page', page);
+    if (id) params.set('id', id);
+    link.href = `#${params}`;
     return link;
   }
 
-  function renderBlock(block, linkReferences) {
-    const body = element('div');
-    const paragraph = element('p', '', block.zh ? 'body-text' : 'source-empty');
-    const text = block.zh || '此區塊待譯。';
+  function bodyText(text, linkReferences = true) {
+    const paragraph = element('p', '', 'body-text');
     if (linkReferences) {
       let cursor = 0;
       for (const match of text.matchAll(/印刷第 (\d+) 頁/g)) {
-        paragraph.append(text.slice(cursor, match.index), coreLink(Number(match[1]) + 1, match[0]));
+        paragraph.append(text.slice(cursor, match.index), viewLink(match[0], 'core', Number(match[1]) + 1));
         cursor = match.index + match[0].length;
       }
       paragraph.append(text.slice(cursor));
     } else paragraph.textContent = text;
-    if (!block.runningHeader) body.append(paragraph);
+    return paragraph;
+  }
+
+  function renderBlock(block, linkReferences) {
+    const body = element('div');
+    if (!block.runningHeader) {
+      body.append(block.zh ? bodyText(block.zh, linkReferences) : element('p', '此區塊待譯。', 'source-empty'));
+    }
     if (showOriginal || !block.zh) body.append(element('p', block.en, 'original'));
     return body;
+  }
+
+  function renderHome() {
+    panel.append(element('h2', '桌邊查閱'));
+    const roleJumps = element('div', '', 'tools role-jumps');
+    const roles = element('div', '', 'role-grid');
+    for (const [title, entries] of [
+      ['玩家', [
+        ['第一次玩', '從對話、場景和擲骰開始', 'core', 30],
+        ['創造角色', '選角色原型、分配屬性、建立羈絆', 'core', 76],
+        ['角色卡', '查異質特徵、裝備組和角色動作', 'playbooks'],
+        ['動作速查', '看觸發、擲骰結果與可選的後果', 'quick', null, '基本動作'],
+        ['船舶卡', '查船舶裝備、聲望及專屬能力', 'ships'],
+        ['裝備、武器與麻煩', '查花費、標籤及解除條件', 'tables', 2],
+      ]],
+      ['GM（命運主宰）', [
+        ['主持速查', '即席建立 NPC、查主持動作和羅盤指引', 'tables', 1],
+        ['準備遊戲', '準備地圖、NPC 和情節', 'core', 220],
+        ['地圖與派系', '用地點及派系人物帶出新的冒險', 'core', 226],
+        ['初次冒險', '從三艘船的開場劇本選一個開始', 'core', 273],
+        ['安排休整', '查休整時點和玩家能使用的動作', 'core', 173],
+        ['角色與船舶成長', '查章節結束、成長選項與聲望', 'core', 178],
+      ]],
+    ]) {
+      const section = element('section', '', 'role-section');
+      const heading = element('h3', title);
+      heading.id = title === '玩家' ? 'player-heading' : 'gm-heading';
+      heading.tabIndex = -1;
+      roleJumps.append(button(title, () => {
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+      }));
+      section.setAttribute('aria-labelledby', heading.id);
+      section.append(heading);
+      const list = element('ul', '', 'role-links');
+      for (const [label, detail, view, page, id] of entries) {
+        const item = element('li');
+        const link = viewLink('', view, page, id);
+        link.append(element('strong', label), element('span', detail));
+        item.append(link);
+        list.append(item);
+      }
+      section.append(list);
+      roles.append(section);
+    }
+    panel.append(roleJumps, roles);
   }
 
   function renderPage(container, source, page, includeHeading = true) {
@@ -129,9 +183,8 @@ function openLibrary(data, preview) {
     } else {
       const stage = page.reviewed ? '已對照原文初校。' : '機譯待校。';
       container.append(element('p', stage, 'notice'));
-      const linkCoreReferences = page.reviewed && ['core', 'playbooks', 'ships'].includes(source.id);
       for (const block of page.blocks) {
-        if (!block.runningHeader || showOriginal) container.append(renderBlock(block, linkCoreReferences));
+        if (!block.runningHeader || showOriginal) container.append(renderBlock(block, page.reviewed));
       }
     }
   }
@@ -140,29 +193,38 @@ function openLibrary(data, preview) {
     panel.append(element('h2', '動作速查'));
     panel.append(element('p', 'Rapscallion 繁體中文初校稿｜原作 © 2024 Magpie Games', 'meta'));
     const groups = [...new Set(data.moves.map((item) => item.group))];
+    const target = data.moves.find((item) => item.id === selected);
+    const activeGroup = target?.group ?? (groups.includes(selected) ? selected : null);
+    const filters = element('div', '', 'tools');
+    for (const group of [null, ...groups]) {
+      const link = button(group ?? '全部動作', () => route('quick', null, group));
+      link.setAttribute('aria-pressed', String(group === activeGroup));
+      filters.append(link);
+    }
+    panel.append(filters);
     const jump = element('div', '', 'tools');
-    jump.append(button('列印動作表', () => window.print()));
+    jump.append(button(activeGroup ? '列印這類動作' : '列印動作表', () => window.print()));
     jump.append(button(showOriginal ? '收起動作表原文' : '對照動作表原文', () => {
       showOriginal = !showOriginal;
       render();
     }));
-    for (const group of groups) jump.append(button(group, () => document.getElementById(group).scrollIntoView()));
     panel.append(jump);
-    for (const group of groups) {
+    for (const group of activeGroup ? [activeGroup] : groups) {
       const heading = element('h3', group);
       heading.id = group;
       panel.append(heading);
       for (const move of data.moves.filter((item) => item.group === group)) {
         const article = element('article');
         article.id = move.id;
-        const locator = element('p', `${move.en}｜動作表 PDF 第 ${move.page} 頁｜`, 'meta');
-        locator.append(coreLink(move.corePage, `核心書 PDF 第 ${move.corePage} 頁`));
-        article.append(element('h3', move.title), locator, element('p', move.text, 'body-text'));
+        const locator = element('p', `${move.en}｜`, 'meta');
+        locator.append(viewLink(`動作表 PDF 第 ${move.page} 頁`, 'moves', move.page), '｜',
+          viewLink(`核心書 PDF 第 ${move.corePage} 頁`, 'core', move.corePage));
+        article.append(element('h3', move.title), locator, bodyText(move.text));
         if (showOriginal) article.append(element('p', move.sourceBlocks.map((id) => moveOriginal.get(id)).join('\n'), 'original'));
         panel.append(article);
       }
     }
-    if (selected) requestAnimationFrame(() => document.getElementById(selected)?.scrollIntoView());
+    if (target) requestAnimationFrame(() => document.getElementById(target.id)?.scrollIntoView());
   }
 
   function renderSource(source, activePage) {
@@ -248,17 +310,25 @@ function openLibrary(data, preview) {
     panel.append(terms);
   }
 
-  function renderTables(active) {
+  function renderTables(active, selected) {
     const tools = element('div', '', 'tools');
     tools.append(button('列印輔助表', () => window.print()));
     for (const sheet of data.sheets) tools.append(button(sheet.title, () => route('tables', sheet.page)));
-    panel.append(tools);
     const sheet = data.sheets.find((item) => item.page === active) || data.sheets[0];
+    tools.append(button('依原表逐頁對照', () => route('sheets', sheet.page)));
+    panel.append(tools);
     panel.append(element('h2', sheet.title), element('p',
       `Rapscallion 遊玩輔助表 PDF 第 ${sheet.page} 頁｜繁體中文初校稿｜原作 © 2024 Magpie Games`, 'meta'));
+    const sections = element('div', '', 'tools');
     for (const section of sheet.sections) {
-      panel.append(element('h3', section.title));
-      if (section.text) panel.append(element('p', section.text, 'body-text'));
+      sections.append(button(section.title, () => route('tables', sheet.page, section.title)));
+    }
+    panel.append(sections);
+    for (const section of sheet.sections) {
+      const heading = element('h3', section.title);
+      panel.append(heading);
+      if (section.title === selected) requestAnimationFrame(() => heading.scrollIntoView());
+      if (section.text) panel.append(bodyText(section.text));
       if (section.lines) {
         const notes = element('div', '', 'notes-lines');
         for (let i = 0; i < section.lines; i++) notes.append(element('div'));
@@ -291,10 +361,12 @@ function openLibrary(data, preview) {
   function renderSources() {
     panel.append(element('h2', '版本與進度'));
     panel.append(element('p', '原作文字及設計 © 2024 Magpie Games。此為非官方繁中工作稿。', 'meta'));
-    panel.append(element('p', '初校頁數以逐頁原文對照與已整理速查表計算。角色卡與船舶卡只標記完成初校的卡；原版卡面與圖中文字另需核對。', 'notice'));
+    panel.append(element('p', '初校頁數依各來源的逐頁繁中校訂譯文計算。彩色與省墨版文字相同，可用同一份譯文對照。', 'notice'));
     for (const [index, source] of data.sources.entries()) {
       const report = data.report[index];
-      panel.append(element('h3', source.title),
+      const title = element('h3');
+      title.append(viewLink(views.get(source.id), source.id));
+      panel.append(title,
         element('p', `${source.original.filename}\n初校 ${report.checked} 頁・機譯待校 ${report.pending} 頁・無文字區塊 ${report.illustrationOnly} 頁。`, 'body-text'));
       if (source.printer) panel.append(element('p', `${source.printer.filename}\n與彩色版共用譯文。`, 'body-text'));
     }
@@ -307,11 +379,11 @@ function openLibrary(data, preview) {
   for (const move of data.moves) searchIndex.push({ view: 'quick', id: move.id, title: `${move.title} · ${move.en}`,
     body: `${move.title} ${move.en} ${move.text}`.toLowerCase() });
   for (const sheet of data.sheets) for (const section of sheet.sections) searchIndex.push({ view: 'tables',
-    page: sheet.page, title: `${section.title} · ${sheet.title}`,
+    page: sheet.page, id: section.title, title: `${section.title} · ${sheet.title}`,
     body: `${section.title} ${section.text ?? ''} ${section.rows?.flat().join(' ') ?? ''}`.toLowerCase() });
-  for (const source of data.sources.filter(({ id }) => !['moves', 'sheets'].includes(id))) for (const page of source.pages) {
+  for (const source of data.sources) for (const page of source.pages) {
     const chapter = (source.sections.length ? source.sections : source.chapters).findLast((item) => item.page <= page.number);
-    searchIndex.push({ view: source.id, page: page.number, title: `${source.title} · PDF ${page.number}${chapter ? ` · ${chapter.title}` : ''}`,
+    searchIndex.push({ view: source.id, page: page.number, title: `${views.get(source.id)} · PDF ${page.number}${chapter ? ` · ${chapter.title}` : ''}`,
       body: `${chapter?.title ?? ''} ${chapter?.en ?? ''} ${page.blocks.map(({ zh, en }) => `${zh} ${en}`).join(' ')}`.toLowerCase() });
   }
   for (const term of data.glossary) searchIndex.push({ view: 'glossary', title: `${term.zh} · ${term.en}`,
@@ -332,7 +404,7 @@ function openLibrary(data, preview) {
     if (app.hidden) return;
     printing = false;
     const params = new URLSearchParams(location.hash.slice(1));
-    const view = views.has(params.get('view')) ? params.get('view') : 'quick';
+    const view = views.has(params.get('view')) ? params.get('view') : 'home';
     const query = search.value.trim();
     tabs.replaceChildren();
     navigation.replaceChildren();
@@ -344,17 +416,24 @@ function openLibrary(data, preview) {
       tabs.append(link);
     }
     if (query) renderSearch(query);
+    else if (view === 'home') renderHome();
     else if (view === 'quick') renderMoves(params.get('id'));
-    else if (view === 'tables') renderTables(Number(params.get('page')));
+    else if (view === 'tables') renderTables(Number(params.get('page')), params.get('id'));
     else if (view === 'glossary') renderGlossary();
     else if (view === 'sources') renderSources();
     else renderSource(data.sources.find((source) => source.id === view), Number(params.get('page')));
   }
 
+  function renderAndFocus() {
+    render();
+    const heading = panel.querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus();
+  }
   search.addEventListener('input', render);
-  window.onhashchange = render;
+  window.onhashchange = renderAndFocus;
   window.onafterprint = () => { if (printing) render(); };
-  render();
+  renderAndFocus();
 }
 
 async function init() {
