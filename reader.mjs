@@ -52,11 +52,13 @@ const menus = {
     [['home', '查閱首頁'], ['quick', '動作速查'], ['gear', '裝備與麻煩']],
     [['creation', '創角與組船'], ['playbooks', '海盜角色卡'], ['ships', '船舶卡']],
     [['rules', '入門與核心規則'], ['campaign', '休整與成長'], ['world', '大海域與魔法'], ['glossary', '術語']],
+    [['expansions', '官方擴充']],
   ],
   gm: [
     [['gm', '工作台首頁'], ['gm-tools', '主持速查'], ['hosting', '主持指南']],
     [['setup', '準備與開局'], ['adventures', '開場冒險'], ['atlas', '地點與派系']],
     [['npcs', 'NPC 與群體'], ['campaign', '休整與成長'], ['quick', '玩家動作速查']],
+    [['expansions', '官方擴充']],
   ],
 };
 
@@ -72,6 +74,7 @@ const collections = {
   adventures: { title: '開場冒險', groups: ['gm-adventures'] },
   atlas: { title: '地點與派系', groups: ['atlas', 'faction'] },
   npcs: { title: 'NPC 與群體', groups: ['gm-npcs', 'catalog'] },
+  expansions: { title: '官方擴充', groups: ['gm-expansions'] },
 };
 
 const groupNames = {
@@ -476,7 +479,7 @@ function openLibrary(data, preview) {
       if (groupNames[group]) region.append(element('h2', groupNames[group], 'section-title'));
       const grid = element('div', '', 'jump-grid');
       for (const entry of entries) {
-        const anchor = tile(entry.title, '', 'topic', entry.id, 'topic-link');
+        const anchor = tile(entry.title, entry.intro ?? '', 'topic', entry.id, 'topic-link');
         if (group === 'faction') anchor.prepend(artwork(entry.art, '', 'topic-emblem'));
         grid.append(anchor);
       }
@@ -487,13 +490,14 @@ function openLibrary(data, preview) {
 
   function galleryFigure(id, label) {
     const figure = element('figure', '', 'map-figure');
+    const alt = id === 'salamander-map' ? label + '，一樓與二樓，標示 A 至 D' : label;
     const open = button('', () => {
       artTitle.textContent = label;
-      artBody.replaceChildren(artwork(id, label));
+      artBody.replaceChildren(artwork(id, alt));
       artDialog.showModal();
     });
     open.setAttribute('aria-label', '放大' + label);
-    open.append(artwork(id, label));
+    open.append(artwork(id, alt));
     figure.append(open, element('figcaption', '點圖放大'));
     return figure;
   }
@@ -505,11 +509,23 @@ function openLibrary(data, preview) {
     titleRow.append(element('h1', entry.title));
     if (entry.group === 'faction') titleRow.append(artwork(entry.art, '', 'article-emblem'));
     main.append(titleRow);
+    if (entry.intro) main.append(element('p', entry.intro, 'lead'));
     if (entry.art && entry.group === 'gm-adventures') {
       main.append(galleryFigure(entry.art, entry.title + '地圖'));
     }
     const article = element('article', '', 'reading surface');
     textBlocks(article, entry.blocks, entry.title);
+    if (entry.references?.length) {
+      const sources = element('ul', '', 'reference-sources');
+      for (const { label, url } of entry.references) {
+        const item = element('li');
+        const source = element('a', label);
+        source.href = url;
+        item.append(source);
+        sources.append(item);
+      }
+      article.append(sources);
+    }
     main.append(article);
     const siblings = data.articles.filter((candidate) => candidate.group === entry.group);
     if (siblings.length > 1) {
@@ -598,7 +614,7 @@ function openLibrary(data, preview) {
   });
   for (const entry of data.articles) {
     if (entry.group.endsWith('-guide')) continue;
-    index.push({ title: entry.title, type: collections[sectionFor(entry)].title, view: 'topic', id: entry.id,
+    index.push({ title: entry.title, alias: entry.en, type: collections[sectionFor(entry)].title, view: 'topic', id: entry.id,
       core: entry.blocks.map(({ text }) => text).join(' ') });
   }
   for (const card of data.cards) index.push({
@@ -702,6 +718,9 @@ function openLibrary(data, preview) {
       heading('關於這份手冊');
       const note = element('section', '', 'surface reading');
       prose(note, 'Rapscallion 為 Magpie Games 出版的桌上角色扮演遊戲。遊戲設計與插畫為 Whistler 的作品。本站是繁體中文桌邊參考整理。');
+      const credits = element('div', '', 'disclosure-body');
+      textBlocks(credits, data.credits);
+      note.append(expandable('製作名單與致謝', credits));
       main.append(note);
     } else renderHome(false);
     if (focus) {

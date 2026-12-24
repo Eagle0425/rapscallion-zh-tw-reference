@@ -225,6 +225,7 @@ kbd {
 .jump-card:hover, .topic-link:hover, .character-card:hover { border-color: var(--red); box-shadow: var(--shadow); }
 .jump-card strong, .topic-link strong { font-size: 1.07rem; }
 .jump-card span { grid-column: 1; color: var(--muted); font-size: .875rem; }
+.topic-link span { grid-column: 1; color: var(--muted); font-size: .875rem; }
 .jump-arrow { grid-area: 1 / 2 / span 2 / span 1; align-self: center; color: var(--red); }
 .topic-link { min-height: 3.6rem; align-items: center; }
 .topic-link span:empty { display: none; }
@@ -337,6 +338,14 @@ kbd {
 .reading h3:first-child { margin-top: 0; }
 .reading > .disclosure { margin-top: 1.2rem; }
 .reading-related { margin-top: 1.25rem; }
+.reference-sources {
+  margin: 1.35rem 0 0;
+  border-top: 1px solid var(--line);
+  padding: .65rem 0 0;
+  color: var(--muted);
+  font-size: .88rem;
+  list-style: none;
+}
 .map-figure {
   margin: 0 0 1.2rem;
   padding: 1rem;
